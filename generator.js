@@ -120,8 +120,20 @@ function totalFor(uses) {
   return `${formatQty(sum)} ${sum > 1 ? pluralUnit(unit) : unit}`;
 }
 
+// Total for the copied list. Like totalFor, but when some uses have no countable
+// amount (no-cook meals, "for topping"), it totals the rest and adds a "+",
+// e.g. "5+ cans". Returns null if nothing can be counted.
+function copyTotalFor(uses) {
+  const counted = uses.filter((u) => typeof u.qty === "number");
+  const total = totalFor(counted);
+  if (!total || counted.length === uses.length) return total;
+  const { unit } = counted[0];
+  const sum = counted.reduce((n, u) => n + u.qty, 0);
+  return `${formatQty(sum)}+ ${sum >= 1 ? pluralUnit(unit) : unit}`;
+}
+
 // Build the grocery list for a plan. Returns rows grouped by section, in
-// catalog order. Each row: { id, name, category, total, uses: [text] }.
+// catalog order. Each row: { id, name, category, total, copyTotal, uses: [text] }.
 function buildGroceryList(plan, addedStaples = []) {
   const catalogOrder = Object.keys(INGREDIENTS);
   const rows = {};
@@ -155,6 +167,7 @@ function buildGroceryList(plan, addedStaples = []) {
       category: r.category,
       required: r.required,
       total: totalFor(r.rawUses),
+      copyTotal: copyTotalFor(r.rawUses),
       uses: r.rawUses.map((u) => u.text),
     }));
 
@@ -162,7 +175,7 @@ function buildGroceryList(plan, addedStaples = []) {
   // Keep added staples listed even if no meal uses them now, so they can be removed.
   for (const id of addedStaples) {
     if (!rows[id] && INGREDIENTS[id]) {
-      staples.push({ id, name: INGREDIENTS[id].name, category: "staple", required: true, total: null, uses: [] });
+      staples.push({ id, name: INGREDIENTS[id].name, category: "staple", required: true, total: null, copyTotal: null, uses: [] });
     }
   }
   const needed = (cat) => all.filter((r) => r.required && r.category === cat);
@@ -180,7 +193,7 @@ function listIds(list) {
   return [...list.shelf, ...list.fresh, ...list.optional].map((r) => r.id);
 }
 
-// Plain text of the unchecked items, names only.
+// Plain text of the unchecked items, with total amounts but not meal names.
 function groceryText(list, checked) {
   const done = new Set(checked);
   const parts = [];
@@ -194,7 +207,7 @@ function groceryText(list, checked) {
     const left = rows.filter((r) => !done.has(r.id));
     if (!left.length) continue;
     count += left.length;
-    parts.push(title + "\n" + left.map((r) => "- " + r.name).join("\n"));
+    parts.push(title + "\n" + left.map((r) => `- ${r.name}${r.copyTotal ? ` — ${r.copyTotal}` : ""}`).join("\n"));
   }
   return { text: parts.join("\n\n"), count };
 }
